@@ -1,0 +1,10 @@
+from PIL import Image, ImageDraw
+im=Image.new("RGBA",(512,512))
+d=ImageDraw.Draw(im)
+d.rounded_rectangle((8,8,504,504),126,"#112337")
+d.line((302,302,410,410),"#65eddb",56)
+d.ellipse((382,382,438,438),"#65eddb")
+d.ellipse((67,67,371,371),"#65eddb")
+d.ellipse((116,116,322,322),"#183955")
+d.arc((146,146,292,292),188,262,"white",24)
+im.resize((256,256),Image.Resampling.LANCZOS).save("lens.ico",sizes=[(s,s) for s in (16,20,24,32,40,48,64,128,256)])
