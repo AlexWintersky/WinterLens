@@ -9,3 +9,10 @@ dist/
 .publish/
 .env
 Thumbs.db
+/upload_github.bat
+/README.pt-BR.md
+/panel.png
+/icon.py
+/SHA256SUMS.txt
+/src/WinterLens.exe
+/src/panel.png
