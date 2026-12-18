@@ -1,4 +1,4 @@
-![Winter Lens on Windows with the magnifier active](assets/winter-lens.png)
+![Winter Lens 1.2.1 showing two sleeping cats at 2.75× zoom with a locked lens and click marker](assets/winter-lens-1.2.1.webp)
 
 <div align="center">
 
@@ -59,5 +59,10 @@ Aponte para um texto pequeno e pressione **Alt + J**. A lupa acompanha o mouse e
 **Para fixar a lupa em outra tela**, marque **Fixar na tela**, escolha o monitor e selecione uma âncora. Você também pode digitar X e Y em pixels da área de trabalho. Pressione Enter após cada valor. A lupa fica parada enquanto a imagem acompanha o cursor.
 
 ---
+
+### Previous version · Versão anterior
+
+![Winter Lens on Windows with the magnifier active](assets/winter-lens.png)
+
 
 [AlexWintersky](https://github.com/AlexWintersky) · [MIT](LICENSE) · [Source / Código-fonte](https://github.com/AlexWintersky/WinterLens/tree/source)
