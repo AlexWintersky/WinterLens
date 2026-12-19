@@ -2,7 +2,7 @@
 
 <div align="center">
 
-# Winter Lens 1.2.1
+# Winter Lens 1.2.2
 
 ### [⬇ Download WinterLens.exe · Baixar WinterLens.exe](https://github.com/AlexWintersky/WinterLens/raw/refs/heads/main/WinterLens.exe)
 

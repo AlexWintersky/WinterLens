@@ -1,5 +1,10 @@
 # Winter Lens · Changelog
 
+## 1.2.2 — 2026-12-18
+
+- **English** — Winter Lens now listens for mouse events only while Shift is held for zoom. A separate thread handles shortcuts and wheel input so a slow frame is less likely to delay controls in games. Moving the lens no longer requests a resize when its size stays the same.
+- **Português** — O Winter Lens agora monitora eventos do mouse apenas enquanto você segura Shift para ajustar o zoom. Uma thread separada processa os atalhos e a roda do mouse para reduzir o atraso nos controles dos jogos quando um quadro demora a aparecer. Ao mover a lupa, o aplicativo evita redimensioná-la se o tamanho continua igual.
+
 ## 1.2.1 · 2026-12-18
 
 - **English** · With the lens on, Win + Shift + S and Print Screen briefly replace the live overlay with a still image of the same area, including the frame and optional marker. Ctrl + Alt + S prepares the lens before launching Snipping Tool. The tray menu also offers a three-second delay. Winter Lens keeps the temporary image in memory and discards it on selection, cancellation or after 20 seconds. Protected content may remain blank.
