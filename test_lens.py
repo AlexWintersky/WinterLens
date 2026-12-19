@@ -6,6 +6,13 @@ from winterlens import g, K, u, mag, w, c
 from unittest.mock import patch
 
 
+def dispatch_snip(app):
+    assert not app.snapshot.hwnd
+    msg = w.MSG()
+    assert u.PeekMessageW(c.byref(msg),app.h,wl.PREPARE,wl.PREPARE,1)
+    u.DispatchMessageW(c.byref(msg))
+
+
 def pump_one():
     # A continuous frame timer can keep PumpWaitingMessages from returning.
     message=w.MSG()
@@ -101,6 +108,21 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(g,'GetCursorPos',return_
     for _ in range(3):
         g.SendMessage(app.h,K.WM_HOTKEY,1,0)
         assert app.active and app.hook
+        worker = app.hook
+        assert worker.is_alive() and worker.native_id != wl.threading.get_native_id()
+        if not worker.mouse_hook:
+            with patch.object(u,'SetWindowsHookExW',return_value=71) as install, patch.object(u,'UnhookWindowsHookEx') as remove, patch.object(u,'CallNextHookEx',return_value=5), patch.object(u,'GetAsyncKeyState',return_value=0) as state:
+                left, right = w.DWORD(K.VK_LSHIFT), w.DWORD(K.VK_RSHIFT)
+                for key in (left,left,right):
+                    assert worker.keyboard(0,K.WM_KEYDOWN,c.addressof(key))==5
+                assert worker.mouse_hook==71 and install.call_count==1
+                state.return_value=0x8000
+                worker.keyboard(0,K.WM_KEYUP,c.addressof(left))
+                assert worker.mouse_hook==71
+                state.return_value=0
+                worker.keyboard(0,K.WM_KEYUP,c.addressof(right))
+                remove.assert_called_once_with(71)
+                assert not worker.mouse_hook
         check_live_refresh()
         cursor.return_value=(-1+1920,1079)
         app.update()
@@ -122,7 +144,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(g,'GetCursorPos',return_
         app.save()
         assert json.load(open(wl.settings))['zoom']==3
         app.toggle()
-        assert not app.active and not app.hook and not app.host
+        assert not app.active and not app.hook and not app.host and not worker.is_alive()
         with patch.object(mag,'MagSetWindowSource') as capture:
             g.SendMessage(app.h,K.WM_TIMER,1,0)
             capture.assert_not_called()
@@ -288,6 +310,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(g,'GetCursorPos',return_
                         key=w.DWORD(ord('S'))
                         with patch.object(u,'GetAsyncKeyState',return_value=0x8000),patch.object(u,'CallNextHookEx',return_value=73):
                             assert app.capture_key(0,K.WM_KEYDOWN,c.addressof(key))==73
+                        dispatch_snip(app)
                     shot=app.snapshot
                     assert shot.hwnd and g.IsWindowVisible(shot.hwnd)
                     assert not (g.GetWindowLong(shot.hwnd,K.GWL_EXSTYLE)&K.WS_EX_LAYERED)
@@ -318,6 +341,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(g,'GetCursorPos',return_
                 with patch.object(u,'CallNextHookEx',return_value=21):
                     key=w.DWORD(K.VK_SNAPSHOT)
                     assert app.capture_key(0,K.WM_KEYDOWN,c.addressof(key))==21
+                    dispatch_snip(app)
                     assert app.snapshot.hwnd
                     g.SendMessage(app.h,sn.RESTORE,0,0)
             with patch.object(app.snapshot,'show',side_effect=OSError('capture failed')):
@@ -329,7 +353,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(g,'GetCursorPos',return_
 
     handle=app.marker.hwnd
     app.stop()
-    assert not g.IsWindow(handle) and not app.snip_hook and not app.snip_hot
+    assert not g.IsWindow(handle) and not app.hook and not app.snip_hot
     print('Marker position, styles, visibility, custom PNG and preferences OK')
 
     g.DestroyWindow(app.h)

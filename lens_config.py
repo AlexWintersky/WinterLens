@@ -19,7 +19,7 @@ def geometry(x, y, bounds, size, zoom):
     span = int(n/zoom+0.99999)
     return a,d,n,w.RECT(sx,sy,sx+span,sy+span)
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 DEFAULT_KEYS = ((1, 74), (1, 75))
 KEYS = {n: chr(n) for n in (*range(48,58), *range(65,91))}
 KEYS.update({112+i: f'F{i+1}' for i in range(24) if i != 11})

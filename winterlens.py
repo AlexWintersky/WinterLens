@@ -2,6 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 import os
+import threading
 from lens_config import (ANCHORS, HEIGHT, WIDTH, MODS, VERSION, Preferences,
                          clamp, displays, geometry, key_text, panel_scale,
                          pinned_source, placement, valid_key)
@@ -36,6 +37,63 @@ def rgb(hexcode):
 BG, CARD, WHITE, DIM, AQUA, INK, BTN = map(rgb,
     ['101620','1b2635','f5f8ff','b6c6db','65eddb','102333','30445b'])
 
+PREPARE = 0x8004
+
+class InputThread(threading.Thread):
+    """Keep synchronous Windows input callbacks off the magnifier thread."""
+    def __init__(self, app):
+        super().__init__(daemon=True, name="Lens input")
+        self.ready = threading.Event()
+        self.error = None
+        self.mouse_hook = None
+        self.mouse_proc = HOOK(app.mouse)
+        self.key_proc = HOOK(self.keyboard)
+        self.capture = app.capture_key
+
+    def watch_wheel(self, enabled):
+        if enabled and not self.mouse_hook:
+            self.mouse_hook = u.SetWindowsHookExW(14,self.mouse_proc,instance,0)
+        elif not enabled and self.mouse_hook:
+            u.UnhookWindowsHookEx(self.mouse_hook)
+            self.mouse_hook = None
+
+    def keyboard(self, code, msg, ptr):
+        if code == 0:
+            key = w.DWORD.from_address(ptr).value
+            if key in (K.VK_LSHIFT,K.VK_RSHIFT,K.VK_SHIFT):
+                # Windows updates async key state *after* this callback.
+                other = K.VK_RSHIFT if key == K.VK_LSHIFT else K.VK_LSHIFT
+                down = msg in (K.WM_KEYDOWN,K.WM_SYSKEYDOWN)
+                self.watch_wheel(down or bool(u.GetAsyncKeyState(other)&0x8000))
+        return self.capture(code,msg,ptr)
+
+    def run(self):
+        msg = w.MSG()
+        keyboard = None
+        try:
+            u.PeekMessageW(c.byref(msg),None,0,0,0)
+            keyboard = u.SetWindowsHookExW(13,self.key_proc,instance,0)
+            if not keyboard:
+                raise c.WinError()
+            self.watch_wheel(bool(u.GetAsyncKeyState(K.VK_SHIFT)&0x8000))
+            self.ready.set()
+            while u.GetMessageW(c.byref(msg),None,0,0)>0:
+                u.DispatchMessageW(c.byref(msg))
+        except Exception as exc:
+            self.error = exc
+        finally:
+            self.watch_wheel(False)
+            if keyboard:
+                u.UnhookWindowsHookEx(keyboard)
+            self.ready.set()
+            self.key_proc = self.mouse_proc = self.capture = None
+
+    def close(self):
+        if self.is_alive():
+            u.PostThreadMessageW(self.native_id,K.WM_QUIT,0,0)
+            self.join(timeout=0.5)
+
+
 class Lens(Preferences):
     active = False
     host = child = hook = None
@@ -48,7 +106,6 @@ class Lens(Preferences):
     number = ''
     frame = None
     source_rect = None
-    snip_hook = None
     snip_hot = False
 
     def tr(self,en,pt):
@@ -70,7 +127,6 @@ class Lens(Preferences):
         self.load()
         self.marker = mk.Marker(folder)
         self.snapshot = snip.Snapshot(instance)
-        self.snip_callback = HOOK(self.capture_key)
         self.marker_page = False
         if self.marker_style==mk.CUSTOM and not self.marker.custom:
             self.marker_style = 3
@@ -100,7 +156,6 @@ class Lens(Preferences):
             c.windll.dwmapi.DwmSetWindowAttribute(self.h,20,c.byref(c.c_int(1)),4)
         except OSError:
             pass
-        self.callback = HOOK(self.mouse)
         for i,(mod,key) in enumerate(self.keys):
             if u.RegisterHotKey(self.h,i+1,0x4000|mod,key):
                 self.reg[i] = i+1
@@ -177,7 +232,7 @@ class Lens(Preferences):
                     key==K.VK_SNAPSHOT or
                     (key==ord('S') and u.GetAsyncKeyState(K.VK_SHIFT)&0x8000 and
                      (u.GetAsyncKeyState(K.VK_LWIN)|u.GetAsyncKeyState(K.VK_RWIN))&0x8000)):
-                self.prepare_snip()
+                g.PostMessage(self.h,PREPARE,0,0)
         return u.CallNextHookEx(None,code,msg,ptr)
 
     def prepare_snip(self,launch=False):
@@ -272,7 +327,10 @@ class Lens(Preferences):
             if not mag.MagSetWindowTransform(self.child,matrix):
                 raise OSError(self.tr("Could not set zoom.","Erro ao ajustar o zoom."))
         if self.frame != (x,y,n):
-            g.SetWindowPos(self.host,-1,x,y,n+4,n+4,K.SWP_NOACTIVATE)
+            flags = K.SWP_NOACTIVATE | K.SWP_NOZORDER
+            if self.frame and self.frame[2] == n:
+                flags |= K.SWP_NOSIZE
+            g.SetWindowPos(self.host,0,x,y,n+4,n+4,flags)
             self.frame = x,y,n
         return rect
 
@@ -280,9 +338,9 @@ class Lens(Preferences):
         u.KillTimer(self.h,1)
         u.KillTimer(self.h,3)
         self.active = False
-        if self.snip_hook:
-            u.UnhookWindowsHookEx(self.snip_hook)
-            self.snip_hook = None
+        if self.hook:
+            self.hook.close()
+            self.hook = None
         if self.snip_hot:
             u.UnregisterHotKey(self.h,snip.SNIP_ID)
             self.snip_hot = False
@@ -291,9 +349,6 @@ class Lens(Preferences):
         self.remainder = 0
         self.frame = None
         self.source_rect = None
-        if self.hook:
-            u.UnhookWindowsHookEx(self.hook)
-            self.hook = None
         self.marker.close()
         if self.host:
             g.DestroyWindow(self.host)
@@ -306,10 +361,11 @@ class Lens(Preferences):
             try:
                 self.create()
                 self.update()
-                self.hook = u.SetWindowsHookExW(14,self.callback,instance,0)
-                if not self.hook:
-                    raise c.WinError()
-                self.snip_hook = u.SetWindowsHookExW(13,self.snip_callback,instance,0)
+                self.hook = InputThread(self)
+                self.hook.start()
+                self.hook.ready.wait()
+                if self.hook.error:
+                    raise self.hook.error
                 if (3,ord('S')) not in self.keys:
                     self.snip_hot = bool(u.RegisterHotKey(self.h,snip.SNIP_ID,0x4003,ord('S')))
                 self.active = True
@@ -674,6 +730,8 @@ class Lens(Preferences):
             self.draw(h)
         elif msg == K.WM_ERASEBKGND:
             return 1
+        elif msg == PREPARE:
+            self.prepare_snip()
         elif msg == snip.RESTORE:
             if self.snapshot.hwnd:
                 self.resume_live()
